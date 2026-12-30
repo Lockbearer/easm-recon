@@ -1,0 +1,2 @@
+host,ip,status,server,cdn_waf,waf,tls,ports,vuln_count,vuln_sev,sub_count,title,vuln_status,sub_status,diagnostics
+fixture.invalid,192.0.2.1,200,,,,,,,,,"Örnek, CSV",skipped,skipped,httpx=partial

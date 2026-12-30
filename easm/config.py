@@ -61,7 +61,8 @@ def _load_json_overrides():
                  os.path.join(os.path.expanduser("~"), ".easm", "config.json")):
         if os.path.isfile(path):
             try:
-                cfg = json.load(open(path, encoding="utf-8-sig"))
+                with open(path, encoding="utf-8-sig") as stream:
+                    cfg = json.load(stream)
             except (ValueError, OSError):
                 continue
             for tool, flags in (cfg.get("flags") or {}).items():

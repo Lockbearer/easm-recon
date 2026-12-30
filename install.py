@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -26,8 +27,10 @@ import ssl
 import stat
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
+import zlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(ROOT, "bin")
@@ -58,70 +61,112 @@ def _download(url, dest):
         shutil.copyfileobj(r, fh)
 
 
+def _expected_digest(manifest, filename):
+    matches = []
+    for line in manifest.splitlines():
+        fields = line.split(maxsplit=1)
+        if len(fields) == 2 and fields[1] in (filename, "*" + filename):
+            matches.append(fields[0])
+    if len(matches) != 1 or not re.fullmatch(r"[0-9a-fA-F]{64}", matches[0]):
+        raise ValueError("missing, ambiguous or invalid SHA256 entry")
+    return matches[0].lower()
+
+
+def _verify_archive(path, expected):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError("SHA256 mismatch")
+
+
+def _stage_payload(path, name, staged):
+    with zipfile.ZipFile(path) as archive:
+        candidates = [item for item in archive.infolist()
+                      if not item.is_dir() and item.filename.split("/")[-1] in (name, name + ".exe")]
+        if len(candidates) != 1:
+            raise ValueError("missing or ambiguous archive payload")
+        item = candidates[0]
+        kind = stat.S_IFMT(item.external_attr >> 16)
+        if not item.file_size or kind not in (0, stat.S_IFREG):
+            raise ValueError("invalid archive payload")
+        with archive.open(item) as src, open(staged, "xb") as dst:
+            shutil.copyfileobj(src, dst)
+    if not IS_WIN:
+        os.chmod(staged, os.stat(staged).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
 def install_pd_tool(name, tag):
     print(f"\n=== {name} ===")
     try:
-        rel = json.load(_get(f"https://api.github.com/repos/projectdiscovery/{name}/releases/latest"))
-    except Exception as e:
-        print(f"  release lookup failed: {e}")
-        return
-    assets = rel.get("assets", [])
-    zip_asset = next((a for a in assets if a["name"].endswith(f"{tag}.zip")), None)
-    sum_asset = next((a for a in assets if a["name"].endswith("checksums.txt")), None)
-    if not zip_asset:
-        print(f"  no asset for {tag}, skipped")
-        return
-    tmpzip = os.path.join(BIN, zip_asset["name"])
-    print(f"  downloading {zip_asset['name']} ({zip_asset['size'] // (1024*1024)} MB)")
-    _download(zip_asset["browser_download_url"], tmpzip)
+        with _get(f"https://api.github.com/repos/projectdiscovery/{name}/releases/latest") as response:
+            assets = json.load(response)["assets"]
+        archives = [a for a in assets if a["name"].endswith(f"{tag}.zip")]
+        manifests = [a for a in assets if a["name"].endswith("checksums.txt")]
+        if len(archives) != 1 or len(manifests) != 1:
+            raise ValueError("missing or ambiguous release files")
+        asset = archives[0]
+        with _get(manifests[0]["browser_download_url"]) as response:
+            expected = _expected_digest(response.read().decode("utf-8-sig"), asset["name"])
 
-    if sum_asset:
-        want = None
-        for line in _get(sum_asset["browser_download_url"]).read().decode("utf-8", "replace").splitlines():
-            if zip_asset["name"] in line:
-                want = line.split()[0].lower()
-                break
-        got = hashlib.sha256(open(tmpzip, "rb").read()).hexdigest().lower()
-        if want and want != got:
-            print(f"  SHA256 MISMATCH — skipping ({name})")
-            os.remove(tmpzip)
-            return
-        print("  SHA256 verified")
+        # Fixed staging names keep remote filenames out of filesystem paths.
+        with tempfile.TemporaryDirectory(dir=BIN) as work:
+            path = os.path.join(work, "archive.zip")
+            staged = os.path.join(work, "payload")
+            _download(asset["browser_download_url"], path)
+            _verify_archive(path, expected)
+            print("  SHA256 verified")
+            _stage_payload(path, name, staged)
+            os.remove(path)
+            os.replace(staged, os.path.join(BIN, name + EXE))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, zipfile.BadZipFile,
+            EOFError, http.client.HTTPException, zlib.error) as exc:
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        print(f"  {name} failed: {reason}")
+        return False
+    print(f"  installed -> bin/{name}{EXE}")
+    return True
 
-    with zipfile.ZipFile(tmpzip) as z:
-        for member in z.namelist():
-            base = os.path.basename(member)
-            if base in (name, name + ".exe"):
-                target = os.path.join(BIN, name + EXE)
-                with z.open(member) as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                if not IS_WIN:
-                    os.chmod(target, os.stat(target).st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    os.remove(tmpzip)
-    if os.path.isfile(os.path.join(BIN, name + EXE)):
-        print(f"  installed -> bin/{name}{EXE}")
+
+def _run_step(label, command, **kwargs):
+    try:
+        code = subprocess.run(command, **kwargs).returncode
+    except OSError as exc:
+        print(f"  {label} failed: {type(exc).__name__}")
+        return False
+    if code:
+        print(f"  {label} failed: exit {code}")
+        return False
+    return True
 
 
 def install_wafw00f():
     print("\n### wafw00f (isolated venv)")
+    env = os.environ.copy()
     for var in ("PYTHONHOME", "PYTHONPATH"):
-        os.environ.pop(var, None)
-    os.environ["PYTHONNOUSERSITE"] = "1"
+        env.pop(var, None)
+    env["PYTHONNOUSERSITE"] = "1"
     venv = os.path.join(ROOT, "venv")
     vpy = os.path.join(venv, "Scripts" if IS_WIN else "bin", "python" + EXE)
     if not os.path.isfile(vpy):
         print("  creating venv...")
-        subprocess.run([sys.executable, "-m", "venv", venv])
+        if not _run_step("venv", [sys.executable, "-m", "venv", venv], env=env):
+            return False
     if not os.path.isfile(vpy):
-        print("  venv creation failed"); return
-    subprocess.run([vpy, "-m", "pip", "install", "--upgrade", "pip", "wafw00f"])
-    rc = subprocess.run([vpy, "-c", "import wafw00f"]).returncode
-    if rc == 0:
-        with open(os.path.join(BIN, "python-path.txt"), "w", encoding="ascii") as f:
+        print("  venv failed: missing interpreter")
+        return False
+    if not _run_step("pip", [vpy, "-m", "pip", "install", "--upgrade", "pip", "wafw00f"], env=env):
+        return False
+    if not _run_step("import", [vpy, "-c", "import wafw00f"], env=env):
+        return False
+    try:
+        with open(os.path.join(BIN, "python-path.txt"), "w", encoding="utf-8") as f:
             f.write(vpy)
-        print(f"  wafw00f installed; python pinned -> bin/python-path.txt")
-    else:
-        print("  wafw00f import could not be verified")
+    except OSError as exc:
+        print(f"  interpreter record failed: {type(exc).__name__}")
+        return False
+    return True
 
 
 def main():
@@ -132,24 +177,25 @@ def main():
     os.makedirs(BIN, exist_ok=True)
     tag = platform_tag()
     print(f"platform: {tag}")
-    for t in PD_TOOLS:
-        install_pd_tool(t, tag)
-    install_wafw00f()
+    results = {name: install_pd_tool(name, tag) for name in PD_TOOLS}
+    results["wafw00f"] = install_wafw00f()
+    results["templates"] = None
 
-    if args.templates:
+    if args.templates and results.get("nuclei"):
         nuc = os.path.join(BIN, "nuclei" + EXE)
-        if os.path.isfile(nuc):
-            print("\n### nuclei templates")
-            subprocess.run([nuc, "-update-templates"])
+        results["templates"] = _run_step("templates", [nuc, "-update-templates"])
 
-    print("\n=== installed ===")
-    for f in sorted(os.listdir(BIN)):
-        if f.endswith(EXE) or f.endswith(".exe"):
-            print(f"  bin/{f}")
+    print("\n=== installation results ===")
+    labels = {True: "success", False: "failed", None: "skipped"}
+    for name, status in results.items():
+        print(f"  {name}: {labels[status]}")
+    if False in results.values():
+        return 1
     print("\nUsage:  python -m easm <host | list.txt> [--full --ports --nuclei --subs]")
     print("Tip: add a shim (see README) so you can run `easm <host>` from anywhere.")
     print("nmap (optional): winget install Insecure.Nmap  |  apt install nmap  |  brew install nmap")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
