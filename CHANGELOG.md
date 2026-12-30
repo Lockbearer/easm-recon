@@ -4,6 +4,24 @@ All notable changes to easm-recon are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-30
+
+### Added
+- Offline regression checks on Windows and Ubuntu with synthetic test data.
+
+### Changed
+- Reports distinguish incomplete and skipped data from confirmed empty results.
+  Summary CSV appends three status and diagnostic columns. Unknown counts are
+  blank. Formula-like CSV values receive an apostrophe. See docs/TESTING.md.
+
+### Fixed
+- Withhold external error text and child process output from installer logs.
+- Report malformed fields as incomplete data and retain valid records.
+- Reject archives without a unique matching SHA-256 entry or a single valid
+  payload. Stage replacement files before changing the existing installation.
+- Report each installation step as successful, failed or skipped. Return
+  exit code 1 on failure, including failed child processes.
+
 ## [1.1.0] - 2026-08-24
 
 ### Added

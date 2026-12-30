@@ -89,7 +89,7 @@ def run_streamed(cmd, timeout, log_path, progress=None, interval=5, progress_eve
     """Run a long tool (e.g. nuclei) with a wall-clock cap and periodic progress.
 
     Streams combined stdout+stderr to `log_path` (UTF-8). Kills the child if it
-    exceeds `timeout`. Returns True if it finished on its own, False if killed.
+    exceeds `timeout`. Returns True on exit 0, False on timeout and None on failure.
     """
     with open(log_path, "wb") as fh:
         # Put the child in its own process group / session so a timeout can kill
@@ -115,7 +115,7 @@ def run_streamed(cmd, timeout, log_path, progress=None, interval=5, progress_eve
             if elapsed > timeout:
                 _kill(p)
                 return False
-        return True
+        return True if p.returncode == 0 else None
 
 
 def _kill(p):

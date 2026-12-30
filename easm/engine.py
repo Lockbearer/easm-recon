@@ -12,6 +12,7 @@ import re
 
 from . import config, hostscan, portscan, tools, waf
 from .report import build_report
+from .results import read_result
 
 _HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]*(:\d{1,5})?$")
 
@@ -33,6 +34,12 @@ def _write_jsonl(path, records):
     with open(path, "w", encoding="utf-8") as fh:
         for r in records:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def _record_status(directory, source, rc, timed_out):
+    """Save completion evidence separately from potentially partial data."""
+    marker = "TRUNCATED" if timed_out else ("OK" if rc == 0 else "ERROR")
+    _write(os.path.join(directory, source + "_status.txt"), marker)
 
 
 def scan_host(target, out_dir, opts, echo=print):
@@ -61,10 +68,11 @@ def scan_host(target, out_dir, opts, echo=print):
     echo("[*] DNS (A/AAAA/CNAME/NS)")
     dnsx = tools.find_tool("dnsx")
     if dnsx:
-        rc, out, _, _ = tools.run(
+        rc, out, _, timed_out = tools.run(
             [dnsx] + flags("dnsx") + ["-json"],
             timeout=90, input_text=stdin)
         _write(os.path.join(out_dir, "dns.jsonl"), out)
+        _record_status(out_dir, "dns", rc, timed_out)
     else:
         recs = [r for r in (hostscan.resolve(h) for h in targets) if r]
         _write_jsonl(os.path.join(out_dir, "dns.jsonl"), recs)
@@ -75,18 +83,20 @@ def scan_host(target, out_dir, opts, echo=print):
         echo("[*] cdncheck (CDN/WAF/cloud IP range)")
         ips = _resolve_ips(targets)
         if ips:
-            rc, out, _, _ = tools.run([cdncheck] + flags("cdncheck") + ["-jsonl"],
+            rc, out, _, timed_out = tools.run([cdncheck] + flags("cdncheck") + ["-jsonl"],
                                       timeout=60, input_text="\n".join(ips))
             _write(os.path.join(out_dir, "cdncheck.jsonl"), out)
+            _record_status(out_dir, "cdncheck", rc, timed_out)
 
     # 3) HTTP probe / fingerprint
     echo("[*] HTTP probe / tech / TLS summary (httpx)")
     httpx = tools.find_tool("httpx")
     if httpx:
-        rc, out, _, _ = tools.run(
+        rc, out, _, timed_out = tools.run(
             [httpx] + flags("httpx") + ["-json"],
             timeout=120, input_text=stdin)
         _write(os.path.join(out_dir, "httpx.jsonl"), out)
+        _record_status(out_dir, "httpx", rc, timed_out)
     else:
         recs = [r for r in (hostscan.http_probe(h) for h in targets) if r]
         _write_jsonl(os.path.join(out_dir, "httpx.jsonl"), recs)
@@ -108,9 +118,10 @@ def scan_host(target, out_dir, opts, echo=print):
     tlsx = tools.find_tool("tlsx")
     if tlsx:
         echo("[*] TLS / certificate (tlsx)")
-        rc, out, _, _ = tools.run(
+        rc, out, _, timed_out = tools.run(
             [tlsx] + flags("tlsx") + ["-json"], timeout=90, input_text=stdin)
         _write(os.path.join(out_dir, "tlsx.jsonl"), out)
+        _record_status(out_dir, "tlsx", rc, timed_out)
     else:
         recs = [r for r in (hostscan.tls_info(h) for h in targets) if r]
         if recs:
@@ -129,10 +140,11 @@ def scan_host(target, out_dir, opts, echo=print):
         subfinder = tools.find_tool("subfinder")
         if subfinder:
             echo("[*] subdomain discovery (subfinder)")
-            rc, out, _, _ = tools.run([subfinder, "-d", target] + flags("subfinder"), timeout=180)
+            rc, out, _, timed_out = tools.run([subfinder, "-d", target] + flags("subfinder"), timeout=180)
             _write(os.path.join(out_dir, "subdomains.txt"), out)
-            n = len([x for x in out.splitlines() if x.strip()])
-            echo(f"  {n} subdomains -> subdomains.txt")
+            _record_status(out_dir, "subdomains", rc, timed_out)
+            result = read_result(out_dir, "subdomains")
+            echo(f"  subdomains: {result.status} {result.count}")
         else:
             echo("  subfinder not available - skipped")
 
@@ -184,11 +196,13 @@ def _ports(target, out_dir, py, echo, nmap_flags, naabu_flags):
             return
     naabu = tools.find_tool("naabu")
     if naabu:
-        rc, out, _, _ = tools.run([naabu, "-host", target] + naabu_flags + ["-json"],
+        rc, out, _, timed_out = tools.run([naabu, "-host", target] + naabu_flags + ["-json"],
                                   timeout=300)
+        _write(os.path.join(out_dir, "naabu.jsonl"), out)
+        _record_status(out_dir, "naabu", rc, timed_out)
+        result = read_result(out_dir, "naabu")
+        echo(f"  naabu: {result.status} {result.count}")
         if out.strip():
-            _write(os.path.join(out_dir, "naabu.jsonl"), out)
-            echo("  " + out.strip().replace("\n", " "))
             return
     echo("  (nmap/naabu unavailable -> built-in TCP connect scan)")
     open_ports = portscan.scan(target)
@@ -206,26 +220,9 @@ def _nuclei(target, out_dir, timeout, echo, nuclei_flags):
         return
     jsonl = os.path.join(out_dir, "nuclei.jsonl")
     log = os.path.join(out_dir, "nuclei_run.log")
-    status = os.path.join(out_dir, "nuclei_status.txt")
     echo(f"  running (max {timeout}s; progress every ~15s)...")
     cmd = [nuc, "-u", f"https://{target}"] + nuclei_flags + ["-jsonl", "-o", jsonl]
     finished = tools.run_streamed(cmd, timeout, log, progress=lambda s: echo("  … " + s) if s else None)
-    if finished is None:
-        reason = ""
-        if os.path.isfile(log):
-            tail = open(log, encoding="utf-8", errors="replace").read().strip().splitlines()
-            reason = tail[-1] if tail else ""
-        _write(status, "ERROR: nuclei could not be launched (blocked by AV/security "
-                       "policy, or unavailable). " + reason)
-        echo("  ! nuclei could NOT be launched - blocked by antivirus / security policy, or unavailable.")
-        echo("    -> recorded as ERROR (NOT a clean 0-findings result); see nuclei_run.log")
-        return
-    if finished:
-        _write(status, "COMPLETE")
-    else:
-        _write(status, f"TRUNCATED: wall-clock timeout ({timeout}s) - partial result")
-        echo(f"  ! nuclei exceeded {timeout}s, stopped (PARTIAL result).")
-    n = 0
-    if os.path.isfile(jsonl):
-        n = len([x for x in open(jsonl, encoding="utf-8", errors="replace") if x.strip()])
-    echo(f"  nuclei findings: {n}")
+    _record_status(out_dir, "nuclei", 0 if finished else None, finished is False)
+    result = read_result(out_dir, "nuclei")
+    echo(f"  nuclei findings: {result.status} {result.count}")

@@ -183,9 +183,11 @@ Bracketed stages are the opt-in active ones. The design goals:
 - **Deterministic batches.** Each host writes to its own directory and the
   aggregator reads exactly those directories (recorded in `_manifest.tsv`). It
   never guesses a "latest" folder.
-- **No silent truncation.** If nuclei is cut off by its timeout, the report and
-  CSV mark it (`*`) as **partial**, so a partial scan is never mistaken for a
-  complete one.
+- **Result status.** The summary CSV appends `vuln_status`, `sub_status` and
+  `diagnostics`. Unknown counts stay blank. Only confirmed empty results show
+  zero. A timeout is recorded as `timed_out`. Counts on incomplete rows cover
+  only readable records. See [report compatibility](docs/TESTING.md#report-compatibility)
+  for legacy data and CSV quoting changes.
 - **Environment isolation.** wafw00f runs from its own venv, and
   `PYTHONHOME`/`PYTHONPATH` are cleared before Python is invoked, so a messy host
   environment cannot break it.
