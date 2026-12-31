@@ -26,7 +26,8 @@ jobs:
         run: python -I -B tests/branch_check.py
       - name: Prepare reviewed wheel build dependency
         if: matrix.python == '3.14'
-        run: python -I -m pip install --only-binary=:all: --no-deps setuptools==80.9.0
+        run: |
+          python -I -m pip install --only-binary=:all: --no-deps setuptools==80.9.0
       - name: Verify distribution in a disposable directory
         if: matrix.python == '3.14'
         run: python -I -B tests/check_dist.py
