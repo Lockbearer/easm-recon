@@ -102,5 +102,8 @@ The source launchers remain unchanged. A wheel check does not establish
 full installed runtime compatibility.
 
 All test cases use temporary roots containing spaces and Turkish letters.
-The Python 3.8 and 3.14 matrix is proposed, not yet run remotely.
+[Run 53054306607](https://github.com/Lockbearer/easm-recon/actions/runs/53054306607)
+passed 66 tests on each of six combinations of CPython 3.8 and 3.14 with
+Windows Server 2022, Ubuntu 22.04 and macOS 15 (Intel). All three 3.14 jobs
+also verified the wheel contents and installed version against source.
 See [branch coverage](COVERAGE.md) for a separate local check.

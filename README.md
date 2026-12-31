@@ -24,10 +24,11 @@ results without wiring eight tools together by hand.
 
 ## Compatibility and process status
 
-The v1.1.1 hosted checks passed on Windows and Ubuntu with CPython 3.14.
-Current development checks have run locally on Windows 3.14 only.
-The proposed matrix covers CPython 3.8 and 3.14 on Windows, Linux and macOS.
-The other combinations are unverified. See [offline checks](docs/TESTING.md).
+The [offline suite](docs/TESTING.md) passed on CPython 3.8 and 3.14 on
+Windows Server 2022, Ubuntu 22.04 and macOS 15 (Intel) in
+[GitHub Actions](https://github.com/Lockbearer/easm-recon/actions/runs/53054306607).
+Wheel checks ran on 3.14 only. Other combinations and external tools
+remain unverified by this matrix.
 
 | Exit code | Meaning |
 |---|---|
