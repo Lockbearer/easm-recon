@@ -22,6 +22,26 @@ results without wiring eight tools together by hand.
 
 ---
 
+## Compatibility and process status
+
+The [offline suite](docs/TESTING.md) passed on CPython 3.8 and 3.14 on
+Windows Server 2022, Ubuntu 22.04 and macOS 15 (Intel) in
+[GitHub Actions](https://github.com/Lockbearer/easm-recon/actions/runs/53054306607).
+Wheel checks ran on 3.14 only. Other combinations and external tools
+remain unverified by this matrix.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Report completed without a detected gap, or an informational request succeeded |
+| 1 | No usable report, all batch items failed, or processing aborted |
+| 2 | Invalid arguments, invalid configuration or no valid list entries |
+| 3 | A report exists with incomplete data, rejected list entries or mixed outcomes |
+
+Previous releases could return success for partial or empty batches.
+Callers that check for zero should handle 3 separately. Counts of findings
+do not determine exit status. The Python function scan_list retains its
+directory-or-None return contract. The installer has separate exit semantics.
+
 ## Requirements
 
 - **Python 3.8+** is the only hard dependency. The installer builds an isolated

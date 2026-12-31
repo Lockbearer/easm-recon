@@ -136,3 +136,29 @@ def read_results(directory):
 def diagnostics(results):
     return ", ".join(f"{source}={result.status}" for source, result in results.items()
                      if result.status in ("partial", "failed", "timed_out"))
+
+
+def report_exit(directory, opts):
+    """Classify the report, not the presence or absence of findings."""
+    try:
+        with (Path(directory) / "report.md").open(encoding="utf-8-sig") as stream:
+            usable = False
+            for chunk in iter(lambda: stream.read(65536), ""):
+                if chunk.strip():
+                    usable = True
+    except (OSError, UnicodeError):
+        return 1
+    if not usable:
+        return 1
+    results = read_results(directory)
+    if diagnostics(results):
+        return 3
+    required = ["dns", "httpx"]
+    if opts.get("subs"):
+        required.append("subdomains")
+    if opts.get("nuclei"):
+        required.append("nuclei")
+    if opts.get("ports") and results["naabu"].status == "skipped":
+        if not any((Path(directory) / file).is_file() for file in ("nmap.txt", "portscan.txt")):
+            return 3
+    return 3 if any(results[key].status == "skipped" for key in required) else 0

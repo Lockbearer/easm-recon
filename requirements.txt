@@ -1,3 +1,3 @@
-# Installed into the isolated venv by install.py.
+# Sole direct runtime requirement for the optional Python environment.
 # wafw00f pulls its own deps (requests, etc.).
 wafw00f>=2.4.0

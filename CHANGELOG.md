@@ -4,6 +4,19 @@ All notable changes to easm-recon are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Return 3 for incomplete reports and 2 for empty input lists. Existing
+  shell integrations should handle nonzero status explicitly.
+- Add packaging checks and offline branch coverage tracking.
+
+- Reject invalid configuration before dispatch with exit status 2.
+  Configuration errors omit file paths, private profile names and configuration
+  values. Duplicate keys and non-string list elements are rejected.
+
+- Use requirements.txt as the Python runtime dependency declaration.
+- Document dependency ownership and a versioned, local provenance record.
+
 ## [1.1.1] - 2026-12-30
 
 ### Added

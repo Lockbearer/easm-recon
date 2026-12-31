@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+CASE_PREFIX = "easm \u0130\u011f\u00fc "
 SOURCE = Path(__file__).resolve().parents[1] / "easm"
 
 
@@ -21,7 +22,7 @@ class OfflineCase(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=CASE_PREFIX))).resolve()
         home = self.root / "test home"
         home.mkdir()
         package = self.root / "easm"

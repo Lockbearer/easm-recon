@@ -8,15 +8,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-22.04, windows-2022, macos-15-intel]
+        python: ["3.8", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python }}
       - name: Check syntax, indentation and offline tests
         run: python -I -B tests/check.py
+      - name: Check branch baseline
+        if: runner.os == 'Windows' && matrix.python == '3.14'
+        run: python -I -B tests/branch_check.py
+      - name: Prepare reviewed wheel build dependency
+        if: matrix.python == '3.14'
+        run: |
+          python -I -m pip install --only-binary=:all: --no-deps setuptools==80.9.0
+      - name: Verify distribution in a disposable directory
+        if: matrix.python == '3.14'
+        run: python -I -B tests/check_dist.py
