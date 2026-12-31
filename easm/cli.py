@@ -18,6 +18,7 @@ import shlex
 import sys
 from datetime import datetime
 
+from .results import report_exit
 from . import __version__, batch, config, engine, estimate, tools
 
 # Tools whose flags can be extended from the CLI via --<tool>-args "...".
@@ -46,8 +47,7 @@ def build_parser():
     p.add_argument("--concurrency", type=int, default=4, help="parallel hosts in list mode (default 4)")
     p.add_argument("--nuclei-timeout", type=int, default=900,
                    help="nuclei wall-clock cap in seconds (default 900)")
-    p.add_argument("--profile", default="default", choices=config.profile_names(),
-                   help="flag preset: %(choices)s (default: default)")
+    p.add_argument("--profile", default="default", help="named preset (default: default)")
     for t in CUSTOMIZABLE:
         p.add_argument(f"--{t}-args", default=None, metavar="\"...\"",
                        help=f"extra flags appended to {t}")
@@ -58,14 +58,21 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
 
+    if config.CONFIG_ERROR:
+        print(config.CONFIG_ERROR, file=sys.stderr)
+        return 2
+    if args.profile not in config.profile_names():
+        print("Unknown --profile. Check the configured profiles.", file=sys.stderr)
+        return 2
+
     tool_args = {}
     for t in CUSTOMIZABLE:
         raw = getattr(args, f"{t}_args", None)
         if raw:
             try:
                 tool_args[t] = shlex.split(raw)
-            except ValueError as e:
-                print(f"Bad --{t}-args value {raw!r}: {e}", file=sys.stderr)
+            except ValueError:
+                print(f"Invalid quoting in --{t}-args", file=sys.stderr)
                 return 2
 
     opts = {
@@ -77,6 +84,17 @@ def main(argv=None):
         "tool_args": tool_args,
     }
 
+    if args.concurrency < 1:
+        print("Concurrency must be positive.", file=sys.stderr)
+        return 2
+    try:
+        return _dispatch(args, opts)
+    except Exception:
+        print("Processing failed. No complete report available.", file=sys.stderr)
+        return 1
+
+
+def _dispatch(args, opts):
     if os.path.isfile(args.target):
         if args.dry_run:
             valid, _ = batch.read_hosts(args.target)
@@ -85,12 +103,11 @@ def main(argv=None):
                 return 2
             estimate.render(valid[0], opts, n_hosts=len(valid))
             return 0
-        batch.scan_list(args.target, opts, concurrency=args.concurrency)
-        return 0
+        return batch.run_batch(args.target, opts, concurrency=args.concurrency)[1]
 
     host = args.target
     if not engine.valid_host(host):
-        print(f"Invalid target: {host!r} (not a valid host, and not an existing file).",
+        print("Invalid target: expected a host or existing file.",
               file=sys.stderr)
         return 2
 
@@ -104,8 +121,9 @@ def main(argv=None):
     engine.scan_host(host, out_dir, opts)
     rp = os.path.join(out_dir, "report.md")
     if os.path.isfile(rp):
-        print("\n--- report.md ---\n" + open(rp, encoding="utf-8").read())
-    return 0
+        with open(rp, encoding="utf-8") as stream:
+            print("\n--- report.md ---\n" + stream.read())
+    return report_exit(out_dir, opts)
 
 
 if __name__ == "__main__":

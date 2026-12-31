@@ -149,6 +149,19 @@ def _run_step(label, command, **kwargs):
 
 def install_wafw00f():
     print("\n### wafw00f (isolated venv)")
+    spec = os.path.join(ROOT, "requirements.txt")
+    try:
+        with open(spec, encoding="utf-8-sig") as stream:
+            entries = [line.strip() for line in stream.read().splitlines()
+                       if line.strip() and not line.lstrip().startswith("#")]
+    except (OSError, UnicodeError):
+        print("  requirements.txt failed: unreadable")
+        return False
+    # This environment has one reviewed direct dependency. Reject pip options,
+    # additional sources and duplicate declarations before running children.
+    if len(entries) != 1 or not re.fullmatch(r"wafw00f(?:>=|==)[0-9]+(?:\.[0-9]+){2}", entries[0]):
+        print("  requirements.txt failed: expected one wafw00f minimum or exact version")
+        return False
     env = os.environ.copy()
     for var in ("PYTHONHOME", "PYTHONPATH"):
         env.pop(var, None)
@@ -162,7 +175,8 @@ def install_wafw00f():
     if not os.path.isfile(vpy):
         print("  venv failed: missing interpreter")
         return False
-    if not _run_step("pip", [vpy, "-m", "pip", "install", "--upgrade", "pip", "wafw00f"], env=env):
+    # Pass exactly the declaration we validated, even if the file later changes.
+    if not _run_step("pip", [vpy, "-m", "pip", "install", "--upgrade", "pip", entries[0]], env=env):
         return False
     if not _run_step("import", [vpy, "-c", "import wafw00f"], env=env):
         return False

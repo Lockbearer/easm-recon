@@ -53,16 +53,16 @@ class InterfaceTests(OfflineCase):
     def test_configuration_layers(self):
         user = Path.home() / ".easm"
         user.mkdir()
-        project = {"flags": {"sample": ["project"], "other": ["retained"]}}
-        personal = {"flags": {"sample": ["user"]}, "profiles": {"demo": {"sample": ["profile"]}}}
+        project = {"flags": {"dnsx": ["project"], "httpx": ["retained"]}}
+        personal = {"flags": {"dnsx": ["user"]}, "profiles": {"demo": {"dnsx": ["profile"]}}}
         for base, config in [(self.root, project), (user, personal)]:
             (base / "config.json").write_text(json.dumps(config), encoding="utf-8")
         from easm.config import flags_for
 
-        self.assertEqual(flags_for("other"), ["retained"])
-        self.assertEqual(flags_for("sample"), ["user"])
-        self.assertEqual(flags_for("sample", "demo", ["extra"]), ["profile", "extra"])
-        self.assertEqual(flags_for("sample", "demo"), ["profile"])
+        self.assertEqual(flags_for("httpx"), ["retained"])
+        self.assertEqual(flags_for("dnsx"), ["user"])
+        self.assertEqual(flags_for("dnsx", "demo", ["extra"]), ["profile", "extra"])
+        self.assertEqual(flags_for("dnsx", "demo"), ["profile"])
 
 
 class ReportTests(OfflineCase):

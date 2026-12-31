@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from . import aggregate, engine, tools
+from .results import report_exit
 
 _HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]*(:\d{1,5})?$")
 
@@ -25,27 +26,33 @@ def _safe(name):
 def read_hosts(list_file):
     """Read + validate hosts. Returns (valid_hosts, skipped_lines)."""
     valid, skipped, seen = [], [], set()
-    for ln in open(list_file, encoding="utf-8-sig", errors="replace"):
-        h = ln.strip().lstrip("﻿").strip()
-        if not h or h.startswith("#"):
-            continue
-        if h in seen:
-            continue
-        seen.add(h)
-        if _HOST_RE.match(h):
-            valid.append(h)
-        else:
-            skipped.append(h)
+    with open(list_file, encoding="utf-8-sig", errors="replace") as stream:
+        for ln in stream:
+            h = ln.strip().lstrip("﻿").strip()
+            if not h or h.startswith("#"):
+                continue
+            if h in seen:
+                continue
+            seen.add(h)
+            if _HOST_RE.match(h):
+                valid.append(h)
+            else:
+                skipped.append(h)
     return valid, skipped
 
 
 def scan_list(list_file, opts, concurrency=4, echo=print):
+    """Retain the directory-or-None API for Python callers."""
+    return run_batch(list_file, opts, concurrency, echo)[0]
+
+
+def run_batch(list_file, opts, concurrency=4, echo=print):
     hosts, skipped = read_hosts(list_file)
     if skipped:
-        echo("  ! skipped invalid line(s): " + ", ".join(skipped))
+        echo(f"  ! skipped {len(skipped)} invalid line(s)")
     if not hosts:
         echo("No valid hosts (list empty or all invalid).")
-        return None
+        return None, 2
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     output = os.path.join(tools.ROOT, "output")
@@ -66,16 +73,18 @@ def scan_list(list_file, opts, concurrency=4, echo=print):
         buf = []
         try:
             engine.scan_host(h, host_dirs[h], opts, echo=buf.append)
-            status = "ok"
-        except Exception as e:  # never let one host kill the batch
-            buf.append(f"ERROR: {e}")
-            status = f"error: {e}"
+            status = report_exit(host_dirs[h], opts)
+        except Exception:
+            buf.append("Host processing failed.")
+            status = 1
         with open(os.path.join(batch_dir, _safe(h) + ".log"), "w", encoding="utf-8") as lf:
             lf.write("\n".join(buf))
         return h, status
 
+    statuses = []
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
         for h, status in ex.map(work, hosts):
+            statuses.append(status)
             echo(f"  [done] {h} -> {status}")
 
     echo("\n[*] aggregating")
@@ -86,5 +95,8 @@ def scan_list(list_file, opts, concurrency=4, echo=print):
     echo(f"detail: nuclei.csv={counts['nuclei']} subdomains.csv={counts['subdomains']} ports.csv={counts['ports']}")
     sm = os.path.join(batch_dir, "summary.md")
     if os.path.isfile(sm):
-        echo("\n--- summary ---\n" + open(sm, encoding="utf-8").read())
-    return batch_dir
+        with open(sm, encoding="utf-8") as stream:
+            echo("\n--- summary ---\n" + stream.read())
+    if all(status == 1 for status in statuses):
+        return batch_dir, 1
+    return batch_dir, 3 if skipped or any(statuses) else 0

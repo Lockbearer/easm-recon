@@ -124,6 +124,7 @@ class OutcomeTests(OfflineCase):
         super().setUp()
         script = shutil.copyfile(SOURCE.parent / "install.py", self.root / "install.py")
         self.main = runpy.run_path(str(script))["main"]
+        shutil.copyfile(SOURCE.parent / "requirements.txt", self.root / "requirements.txt")
         self.env = self.main.__globals__
         self.python = self.root / "venv" / ("Scripts" if self.env["IS_WIN"] else "bin") / (
             "python" + self.env["EXE"])
