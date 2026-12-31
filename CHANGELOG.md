@@ -6,15 +6,22 @@ All notable changes to easm-recon are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.2.0] - 2027-01-01
+
+### Changed
+
 - Return 3 for incomplete reports and 2 for empty input lists. Existing
   shell integrations should handle nonzero status explicitly.
-- Add packaging checks and offline branch coverage tracking.
-
 - Reject invalid configuration before dispatch with exit status 2.
   Configuration errors omit file paths, private profile names and configuration
   values. Duplicate keys and non-string list elements are rejected.
-
 - Use requirements.txt as the Python runtime dependency declaration.
+
+### Added
+
+- Check wheel contents and installed versions on CPython 3.14 and run
+  offline tests on CPython 3.8 and 3.14 across Windows, Linux and macOS.
+- Track branch coverage on Windows with CPython 3.14.
 - Document dependency ownership and a versioned, local provenance record.
 
 ## [1.1.1] - 2026-12-30
